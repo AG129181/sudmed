@@ -151,3 +151,6 @@ mark{background:var(--warnbg);color:inherit;padding:0 2px;border-radius:3px}
 .stbar .ob button{width:auto;min-width:34px;padding:0 10px;font-size:.85rem}
 .stepper ol{margin:0;padding-left:1.4em}.stepper li{padding:8px 0}.stepper li.cur{font-size:1.02rem}
 @media (max-width:900px){.prep th{width:120px}}
+
+figure h3{margin:.2em 0 .6em}figure ul{margin:.2em 0}
+figure,.sec{scroll-margin-top:130px}

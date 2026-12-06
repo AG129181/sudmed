@@ -500,6 +500,7 @@ function buildIndex() {
   });
   ['sm', 'ml'].forEach(b => CQ[b].forEach(q => { const t = byId(q.refs[0][0]); INDEX.push({ kind: 'Контрольне питання', title: BL[b] + ', питання ' + q.n + ': ' + q.q, text: q.parts.join('; '), href: '#/ready/' + cqKey(b, q.n), t }); }));
   PR.forEach(p => INDEX.push({ kind: 'Препарат', title: 'Препарат ' + p.n + ': ' + p.title, text: p.signs.join('; ') + ' ' + p.morph + ' ' + p.mech + ' ' + p.diff, href: '#/preps/' + p.n, t: byId(p.ref[0]) }));
+  (SM.atlas || []).forEach(a => INDEX.push({ kind: 'Схема', title: a.title, text: a.see + ' ' + a.diff.join(' '), href: '#/atlas/' + a.id, t: byId(a.ref[0]) }));
   (SM.laws || []).forEach(a => INDEX.push({ kind: 'Нормативний акт', title: a.name, text: a.state + ' ' + a.arts + ' ' + a.note, href: '#/laws', t: T[0] }));
   INDEX.forEach(x => { x.lt = x.title.toLowerCase(); x.lx = x.text.toLowerCase(); });
 }
@@ -569,7 +570,7 @@ function vMatrix(b) {
     <p class="meta">${Object.keys(STN).map(k => `<span>${STN[k]}: <b>${cnt[k] || 0}</b></span>`).join('')}</p>
     <div class="scroll"><table class="tbl mx"><tr><th>№</th><th>Питання і підпункти</th><th>Де розкрито</th><th>Статус матеріалу</th><th>Тести</th><th>Препарати</th><th>${b === 'ml' ? 'Нормативна база' : 'Ілюстрації'}</th><th>Моя готовність</th></tr>
     ${list.map(q => { const key = cqKey(b, q.n), ts = cqTests(q).length, pr = cqPreps(q);
-      const hasFig = q.refs.some(r => { const t = byId(r[0]), s = t && t.sections.find(x => x.id === r[1]); return s && /<svg|<figure/.test(s.html); });
+      const hasFig = q.refs.some(r => { const t = byId(r[0]), s = t && t.sections.find(x => x.id === r[1]); return (s && /<svg|<figure|class="stepper"/.test(s.html)) || (SM.atlas || []).some(a => a.ref[0] === r[0] && a.ref[1] === r[1]); });
       const lawTxt = q.st === 'check' ? 'акт чинний; статті текстом не звірено' : q.refs.some(r => ['ml7', 'ml8', 'ml4', 'ml6'].includes(r[0])) ? 'ключові статті звірено ' + SM.lawCheck : 'чинність актів перевірено ' + SM.lawCheck;
       return `<tr><td>${q.n}</td><td><a href="#/ready/${key}"><b>${esc(q.q)}</b></a><ul class="small">${q.parts.map(p => `<li>${esc(p)}</li>`).join('')}</ul></td>
       <td class="small">${q.refs.map(refLink).join('<br>')}</td><td>${badge(q.st)}${q.note ? `<p class="small muted">${esc(q.note)}</p>` : ''}</td>
@@ -634,13 +635,14 @@ function vPreps(n) {
     ${row('Які висновки може зробити експерт', esc(p.can))}${row('Яких висновків робити не можна', esc(p.cannot))}
     ${row('Типові запитання викладача', `<ul>${p.ask.map(s => `<li>${esc(s)}</li>`).join('')}</ul>`)}
     </table></div>
+    ${AT.filter(a => a.preps.includes(p.n)).map(atlasFig).join('')}
     <details class="case"><summary><b>Контрольне завдання.</b> ${esc(p.task.q)}</summary><div class="ans">${esc(p.task.a)}</div></details>
     <p class="btns"><label class="chk"><input type="checkbox" data-act="pseen" data-n="${p.n}" ${seen ? 'checked' : ''}> Препарат опрацьовано</label>${t ? `<a class="btn" href="${tLink(t, 'notes/' + p.ref[1])}">Розділ конспекту</a>` : ''}</p>
     <nav class="pn">${p.n > 1 ? `<a href="#/preps/${p.n - 1}">← Препарат ${p.n - 1}</a>` : '<span></span>'}${p.n < PR.length ? `<a href="#/preps/${p.n + 1}">Препарат ${p.n + 1} →</a>` : ''}</nav>`;
   }
   const groups = [...new Set(PR.map(x => x.group))], done = PR.filter(x => (S.preps || {})[x.n]).length;
   return head('Навчальні препарати', `Усі ${PR.length} позиції навчального банку для контролю навичок — кожна окремою карткою: ознаки, механізм, диференціація, допустимі й недопустимі висновки. Опрацьовано: ${done} із ${PR.length}.`) +
-    `<p class="btns"><button class="btn primary" data-act="ptrain">Тренажер розпізнавання за ознаками · ${PR.length}</button></p>
+    `<p class="btns"><button class="btn primary" data-act="ptrain">Тренажер розпізнавання за ознаками · ${PR.length}</button><a class="btn" href="#/atlas">Порівняльні схеми · ${AT.length}</a></p>
     <p class="small muted">Тренажер показує діагностичні ознаки без назви і пропонує визначити препарат серед схожих. Розпізнавання за фотографією не реалізовано: зображень препаратів на сайті немає.</p>
     ${groups.map(g => `<h2>${esc(g)}</h2><ol class="cql">${PR.filter(x => x.group === g).map(x => `<li value="${x.n}"><a href="#/preps/${x.n}">${esc(x.title)}</a>${(S.preps || {})[x.n] ? ' <span class="st r-ok">опрацьовано</span>' : ''}</li>`).join('')}</ol>`).join('')}`;
 }
@@ -652,6 +654,16 @@ function prepQuiz() {
       opts: [p.title].concat(wrong.map(x => x.title)), ans: 0, exp: 'Препарат № ' + p.n + '. ' + esc(p.diff) + ' <a href="#/preps/' + p.n + '" target="_blank" rel="noopener">Картка препарату</a>.' };
   });
   startQuiz(qs, { mode: 'train', kind: 'preps', title: 'Розпізнавання препаратів', topics: ['preps'], back: '#/preps' });
+}
+
+/* ---------- Порівняльні схеми ---------- */
+const AT = SM.atlas || [];
+const atlasFig = a => `<figure id="at-${a.id}"><h3>${esc(a.title)}</h3>${a.svg}<figcaption><b>Навчальна схема (реконструкція), не зображення реального препарату.</b> Автор: створено для цього сайту; вільне використання в навчальних цілях.<br><b>Що побачити:</b> ${esc(a.see)}</figcaption>
+  <p class="small"><b>Діагностичні відмінності:</b></p><ul class="small">${a.diff.map(d => `<li>${esc(d)}</li>`).join('')}</ul>
+  <p class="small">${byId(a.ref[0]) ? refLink(a.ref) : ''}${a.preps.length ? ' · препарати: ' + a.preps.map(n => `<a href="#/preps/${n}">№ ${n}</a>`).join(', ') : ''}</p></figure>`;
+function vAtlas() {
+  return head('Порівняльні схеми', `Оригінальні схеми для розрізнення схожих ознак — ${AT.length}. Це навчальні реконструкції: вони показують принцип, а не замінюють роботу з реальними препаратами й атласом кафедри.`) +
+    `<div class="chips">${AT.map(a => `<a class="chip" href="#/atlas/${a.id}">${esc(a.title.split(':')[0].split(' — ')[0])}</a>`).join('')}</div><div class="article wide">${AT.map(atlasFig).join('')}</div>`;
 }
 
 /* ---------- Реєстр нормативних актів ---------- */
@@ -683,10 +695,11 @@ function route() {
   else if (r === 'ready') html = vReady(p[1]);
   else if (r === 'preps') html = vPreps(p[1]);
   else if (r === 'laws') html = vLaws();
+  else if (r === 'atlas') html = vAtlas();
   else html = vNotFound();
   if (r !== 'search') $('#searchInput').value = '';
   app.innerHTML = html;
-  $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === (r === 't' ? 'topics' : r === 'quiz' ? 'tests' : r === 'study' ? 'cards' : r === 'matrix' ? 'ready' : r === 'laws' ? 'about' : r)));
+  $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === (r === 't' ? 'topics' : r === 'quiz' ? 'tests' : r === 'study' ? 'cards' : r === 'matrix' ? 'ready' : r === 'laws' ? 'about' : r === 'atlas' ? 'preps' : r)));
   $('#nav').classList.remove('open');
   $$('figure.sensitive', app).forEach(f => { if (f.dataset.ready) return; f.dataset.ready = 1; f.classList.add('hidden'); const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = 'Показати зображення (графічний вміст)'; b.onclick = () => { f.classList.toggle('hidden'); b.textContent = f.classList.contains('hidden') ? 'Показати зображення (графічний вміст)' : 'Приховати зображення'; }; f.prepend(b); });
   $$('.stepper', app).forEach(st => { if (st.dataset.ready) return; st.dataset.ready = 1; const lis = $$('ol > li', st), n = lis.length; let i = 0, all = false;
@@ -695,6 +708,7 @@ function route() {
       bar2.innerHTML = `<b>${esc(st.dataset.title || 'Послідовність')}</b><span>${all ? 'усі кроки' : 'крок ' + (i + 1) + ' із ' + n}</span><span class="ob"><button type="button" data-s="-1" ${all || i === 0 ? 'disabled' : ''}>←</button><button type="button" data-s="1" ${all || i === n - 1 ? 'disabled' : ''}>→</button><button type="button" data-s="0">${all ? 'покроково' : 'показати все'}</button></span>`; };
     bar2.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; const d = +b.dataset.s; if (d === 0) all = !all; else i = Math.max(0, Math.min(n - 1, i + d)); draw(); });
     draw(); });
+  if (r === 'atlas' && p[1]) { const el = document.getElementById('at-' + p[1]); if (el) { el.scrollIntoView(); return; } }
   if (r === 't' && p[2] === 'notes' && p[3]) { const el = document.getElementById('sec-' + p[3]); if (el) { el.scrollIntoView(); return; } }
   if (r === 't' && p[1] && byId(p[1]) && (!p[2] || p[2] === 'passport')) touch(p[1]);
   if (!keepScroll) window.scrollTo(0, 0);
