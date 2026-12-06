@@ -24,7 +24,7 @@ const allCards = () => T.flatMap(t => t.cards.concat(t.gcards));
 
 /* ---------- Збереження прогресу: localStorage + резервна копія в IndexedDB ---------- */
 const KEY = 'sudmed.progress.v1';
-const blank = () => ({ v: 1, read: {}, attempts: [], q: {}, hardQ: {}, hardC: {}, cards: {}, plan: {}, recent: [], planStart: null, updated: 0 });
+const blank = () => ({ v: 1, read: {}, attempts: [], q: {}, hardQ: {}, hardC: {}, cards: {}, plan: {}, recent: [], planStart: null, updated: 0, oral: {}, preps: {} });
 let S = blank(), lsOk = true, idb = null;
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { lsOk = false; }
 function idbOpen() {
@@ -116,11 +116,11 @@ function vHome() {
       <p class="over">Навчальна платформа · цикл 7 днів</p>
       <h1>Судова медицина.<br>Медичне право України</h1>
       <p class="lead">Конспекти за силабусом і рекомендованими підручниками, тести з поясненнями, флешкартки, відеотека та план підготовки до заліку.</p>
-      <p class="btns"><a class="btn primary" href="#/plan">Відкрити план на сьогодні</a><a class="btn" href="#/tests">Перевірити знання</a></p>
+      <p class="btns"><a class="btn primary" href="#/plan">Відкрити план на сьогодні</a>${S.recent[0] && byId(S.recent[0].t) ? `<a class="btn" href="${tLink(byId(S.recent[0].t), S.recent[0].s ? 'notes/' + S.recent[0].s : '')}">Продовжити з місця зупинки</a>` : ''}<a class="btn" href="#/ready">Чи готовий я відповідати?</a></p>
     </div>
     <div class="ring-box">
       <div class="ring" style="--p:${o}"><b>${o}%</b><small>загальний прогрес</small></div>
-      <ul class="kv"><li><span>Тем у курсі</span><b>${T.length}</b></li><li><span>Спроб тестування</span><b>${S.attempts.length}</b></li><li><span>Завдань плану</span><b>${doneT}/${allT}</b></li></ul>
+      <ul class="kv"><li><span>Тем у курсі</span><b>${T.length}</b></li><li><span>Спроб тестування</span><b>${S.attempts.length}</b></li><li><span>Завдань плану</span><b>${doneT}/${allT}</b></li><li><span>Питань засвоєно повністю</span><b>${[].concat(CQ.sm.map(q => 'sm-' + q.n), CQ.ml.map(q => 'ml-' + q.n)).filter(k => oralStatus(k) === 'full').length}/${CQ.sm.length + CQ.ml.length}</b></li><li><span>Препаратів опрацьовано</span><b>${PR.filter(x => (S.preps || {})[x.n]).length}/${PR.length}</b></li></ul>
     </div>
   </section>
   ${!lsOk ? '<p class="note warn">Браузер не дозволяє зберігати дані сайту (приватний режим або заборона сховища). Прогрес діятиме лише до закриття вкладки — скористайтеся експортом у розділі «Про курс».</p>' : ''}
@@ -302,7 +302,7 @@ function startQuiz(qs, o) {
   if (!qs.length) { alert('За цими умовами питань немає.'); return; }
   qs = shuffle(qs); if (o.n) qs = qs.slice(0, o.n);
   QZ = {
-    title: o.title, mode: o.mode, kind: o.kind, topics: o.topics, back: o.back || '#/tests', i: 0, done: false, ts: Date.now(),
+    title: o.title, mode: o.mode, kind: o.kind, topics: o.topics, back: o.back || '#/tests', oralKey: o.oralKey || null, i: 0, done: false, ts: Date.now(),
     items: qs.map(q => {
       const it = { q, a: null, checked: false, ok: null };
       if (q.type === 'single' || q.type === 'multi') it.perm = shuffle(q.opts.map((_, i) => i));
@@ -380,6 +380,7 @@ function finishQuiz() {
   const right = QZ.items.filter(x => x.ok).length;
   S.attempts.push({ ts: Date.now(), title: QZ.title, mode: QZ.mode, kind: QZ.kind, topics: QZ.topics, right, total: QZ.items.length });
   if (S.attempts.length > 300) S.attempts = S.attempts.slice(-300);
+  if (QZ.oralKey) { S.oral[QZ.oralKey] = Object.assign(S.oral[QZ.oralKey] || {}, { test: { right, total: QZ.items.length, ts: Date.now() } }); }
   QZ.done = true; save();
 }
 function recordQ(it) { const r = S.q[it.q.id] || { r: 0, w: 0 }; it.ok ? r.r++ : r.w++; r.last = it.ok ? 1 : 0; r.ts = Date.now(); S.q[it.q.id] = r; }
@@ -388,7 +389,7 @@ function vQuizResult() {
   const byT = {}; QZ.items.forEach(it => { const k = it.q.topic; byT[k] = byT[k] || [0, 0]; byT[k][1]++; if (it.ok) byT[k][0]++; });
   return `<div class="quiz">${head('Результат: ' + right + ' із ' + n + ' (' + p + '%)', esc(QZ.title) + ' · ' + (p >= 90 ? 'відмінний рівень' : p >= 70 ? 'достатній рівень' : 'тему варто повторити'))}
   ${bar(p)}
-  ${Object.keys(byT).length > 1 ? `<table class="tbl"><tr><th>Тема</th><th>Результат</th></tr>${Object.keys(byT).map(k => `<tr><td><a href="${tLink(byId(k))}">${tLabel(byId(k))}. ${esc(byId(k).short || byId(k).title)}</a></td><td>${byT[k][0]}/${byT[k][1]}</td></tr>`).join('')}</table>` : ''}
+  ${Object.keys(byT).length > 1 ? `<table class="tbl"><tr><th>Тема</th><th>Результат</th></tr>${Object.keys(byT).filter(k => byId(k)).map(k => `<tr><td><a href="${tLink(byId(k))}">${tLabel(byId(k))}. ${esc(byId(k).short || byId(k).title)}</a></td><td>${byT[k][0]}/${byT[k][1]}</td></tr>`).join('')}</table>` : ''}
   <p class="btns"><a class="btn primary" href="${QZ.back}">Готово</a><button class="btn" data-act="qretry">Повторити помилкові (${n - right})</button></p>
   <h2>Розбір відповідей</h2>
   ${QZ.items.map((it, i) => `<details class="case rev ${it.ok ? 'ok' : 'no'}" ${it.ok ? '' : 'open'}><summary><b>${i + 1}.</b> ${strip(it.q.q)} — <em>${it.ok ? 'правильно' : 'помилка'}</em></summary>
@@ -464,6 +465,9 @@ function vProgress() {
       <ul class="list small">${hq.concat(er.filter(q => !S.hardQ[q.id])).slice(0, 25).map(q => `<li>${strip(q.q)} <span class="muted">· ${tLabel(byId(q.topic))}${S.hardQ[q.id] ? ' · складне' : ''}${S.q[q.id] && S.q[q.id].last === 0 ? ' · помилка' : ''}</span></li>`).join('')}</ul>` : '<p class="muted">Немає позначених питань і помилок.</p>'}
       <h2>Складні картки</h2>${hc.length ? `<p class="btns"><button class="btn sm" data-act="cstart" data-deck="hard">Повторити · ${hc.length}</button></p>` : '<p class="muted">Немає.</p>'}</div>
     </div>
+    <h2>Готовність до усної відповіді</h2>
+    <div class="scroll"><table class="tbl"><tr><th>Блок</th><th>Повністю засвоєно</th><th>Потрібно повторити</th><th>Недостатньо</th><th>Не перевірено</th></tr>${['sm', 'ml'].map(b => { const c = { full: 0, rep: 0, low: 0, none: 0 }; CQ[b].forEach(q => c[oralStatus(cqKey(b, q.n))]++); return `<tr><td><a href="#/ready">${BL[b]}</a></td><td>${c.full}</td><td>${c.rep}</td><td>${c.low}</td><td>${c.none}</td></tr>`; }).join('')}</table></div>
+    <p>Препаратів опрацьовано: <b>${PR.filter(x => (S.preps || {})[x.n]).length} із ${PR.length}</b>. <a href="#/preps">До препаратів</a></p>
     <h2>Історія тестування</h2>${attemptsTable(S.attempts.slice().reverse().slice(0, 30))}`;
 }
 
@@ -494,6 +498,9 @@ function buildIndex() {
     (p.algorithms || []).forEach(a => INDEX.push({ kind: 'Алгоритм', title: strip(a.title), text: a.steps.map(strip).join(' '), href: tLink(t, 'practice'), t }));
     t.videos.forEach(v => INDEX.push({ kind: 'Відео', title: v.title, text: strip(v.desc + ' ' + v.channel), href: tLink(t, 'video'), t }));
   });
+  ['sm', 'ml'].forEach(b => CQ[b].forEach(q => { const t = byId(q.refs[0][0]); INDEX.push({ kind: 'Контрольне питання', title: BL[b] + ', питання ' + q.n + ': ' + q.q, text: q.parts.join('; '), href: '#/ready/' + cqKey(b, q.n), t }); }));
+  PR.forEach(p => INDEX.push({ kind: 'Препарат', title: 'Препарат ' + p.n + ': ' + p.title, text: p.signs.join('; ') + ' ' + p.morph + ' ' + p.mech + ' ' + p.diff, href: '#/preps/' + p.n, t: byId(p.ref[0]) }));
+  (SM.laws || []).forEach(a => INDEX.push({ kind: 'Нормативний акт', title: a.name, text: a.state + ' ' + a.arts + ' ' + a.note, href: '#/laws', t: T[0] }));
   INDEX.forEach(x => { x.lt = x.title.toLowerCase(); x.lx = x.text.toLowerCase(); });
 }
 function vSearch(q, kind) {
@@ -513,7 +520,7 @@ function vSearch(q, kind) {
   const snip = x => { const i = x.lx.indexOf(words[0]); const s = Math.max(0, i - 70); let tx = esc(x.text.slice(s, s + 230)); words.forEach(w => { tx = tx.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => '<mark>' + m + '</mark>'); }); return (s ? '…' : '') + tx + '…'; };
   return head('Пошук', q ? `За запитом «${esc(q)}» знайдено: ${res.length}` : 'Введіть слово або термін у полі пошуку.') +
     (res.length ? `<div class="chips">${kinds.map(k => `<a class="chip ${kind === k ? 'on' : ''}" href="#/search/${encodeURIComponent(q)}/${encodeURIComponent(k)}">${k === 'all' ? 'Усе' : k}</a>`).join('')}</div>` : '') +
-    `<div class="results">${shown.map(r => `<a class="res" href="${r.x.href}"><span class="tag">${r.x.kind}</span> <b>${esc(r.x.title)}</b><span class="muted"> · ${tLabel(r.x.t)}</span><p>${snip(r.x)}</p></a>`).join('')}</div>
+    `<div class="results">${shown.map(r => `<a class="res" href="${r.x.href}"><span class="tag">${r.x.kind}</span> <b>${esc(r.x.title)}</b><span class="muted">${['Контрольне питання', 'Нормативний акт'].includes(r.x.kind) ? '' : ' · ' + tLabel(r.x.t)}</span><p>${snip(r.x)}</p></a>`).join('')}</div>
     ${q && !res.length ? '<p class="muted">Нічого не знайдено. Спробуйте коротше слово або іншу форму терміна.</p>' : ''}`;
 }
 
@@ -533,6 +540,129 @@ function vAbout() {
 }
 const vNotFound = () => head('Сторінку не знайдено', '') + '<p><a class="btn" href="#/">На головну</a></p>';
 
+/* ---------- Контрольні питання, матриця, режим усної відповіді ---------- */
+const CQ = SM.cq || { sm: [], ml: [] };
+const BL = { sm: 'Судова медицина', ml: 'Медичне право' };
+const STN = { full: 'Повністю опрацьовано', part: 'Опрацьовано частково', none: 'Не опрацьовано', check: 'Потребує перевірки актуальності' };
+const cqKey = (b, n) => b + '-' + n;
+const cqGet = key => { const [b, n] = key.split('-'); return (CQ[b] || []).find(x => x.n === +n); };
+const cqTests = q => allQ().filter(t => q.refs.some(r => r[0] === t.topic && r[1] === t.sec));
+const cqPreps = q => (SM.preps || []).filter(p => q.refs.some(r => r[0] === p.ref[0] && r[1] === p.ref[1]));
+const refLink = r => { const t = byId(r[0]); if (!t) return ''; const s = t.sections.find(x => x.id === r[1]); return `<a href="${tLink(t, 'notes/' + r[1])}">${tLabel(t)}: ${esc(s ? s.title : t.title)}</a>`; };
+const RST = { full: ['Повністю засвоєно', 'ok'], rep: ['Потрібно повторити', 'warn'], low: ['Недостатньо засвоєно', 'no'], none: ['Не перевірено', ''] };
+function oralStatus(key) {
+  const q = cqGet(key), o = (S.oral || {})[key]; if (!o || !q) return 'none';
+  const rated = q.parts.map((_, i) => (o.parts || {})[i]);
+  if (rated.some(v => v === undefined) || !o.test) return 'none';
+  const ps = rated.reduce((s, v) => s + v, 0) / (2 * q.parts.length), ts = o.test.total ? o.test.right / o.test.total : 0;
+  if (rated.every(v => v === 2) && ts >= 0.85) return 'full';
+  if (ps >= 0.5 && ts >= 0.6) return 'rep';
+  return 'low';
+}
+const badge = (st) => `<span class="st st-${st}">${STN[st]}</span>`;
+const rbadge = key => { const s = oralStatus(key); return `<span class="st r-${RST[s][1]}">${RST[s][0]}</span>`; };
+function vMatrix(b) {
+  b = b === 'ml' ? 'ml' : 'sm';
+  const list = CQ[b], cnt = {}; list.forEach(q => cnt[q.st] = (cnt[q.st] || 0) + 1);
+  return head('Матриця відповідності контрольним питанням', `Показує, де на сайті розкрито кожне з ${CQ.sm.length} питань із судової медицини та ${CQ.ml.length} питань із медичного права. Статус «повністю» ставиться лише тоді, коли кожен підпункт має розгорнутий виклад; інакше — «частково» з поясненням, чого бракує.`) +
+    `<div class="chips"><a class="chip ${b === 'sm' ? 'on' : ''}" href="#/matrix/sm">Судова медицина · ${CQ.sm.length}</a><a class="chip ${b === 'ml' ? 'on' : ''}" href="#/matrix/ml">Медичне право · ${CQ.ml.length}</a><a class="chip" href="#/laws">Реєстр нормативних актів</a></div>
+    <p class="meta">${Object.keys(STN).map(k => `<span>${STN[k]}: <b>${cnt[k] || 0}</b></span>`).join('')}</p>
+    <div class="scroll"><table class="tbl mx"><tr><th>№</th><th>Питання і підпункти</th><th>Де розкрито</th><th>Статус матеріалу</th><th>Тести</th><th>Препарати</th><th>${b === 'ml' ? 'Нормативна база' : 'Ілюстрації'}</th><th>Моя готовність</th></tr>
+    ${list.map(q => { const key = cqKey(b, q.n), ts = cqTests(q).length, pr = cqPreps(q);
+      const hasFig = q.refs.some(r => { const t = byId(r[0]), s = t && t.sections.find(x => x.id === r[1]); return s && /<svg|<figure/.test(s.html); });
+      const lawTxt = q.st === 'check' ? 'акт чинний; статті текстом не звірено' : q.refs.some(r => ['ml7', 'ml8', 'ml4', 'ml6'].includes(r[0])) ? 'ключові статті звірено ' + SM.lawCheck : 'чинність актів перевірено ' + SM.lawCheck;
+      return `<tr><td>${q.n}</td><td><a href="#/ready/${key}"><b>${esc(q.q)}</b></a><ul class="small">${q.parts.map(p => `<li>${esc(p)}</li>`).join('')}</ul></td>
+      <td class="small">${q.refs.map(refLink).join('<br>')}</td><td>${badge(q.st)}${q.note ? `<p class="small muted">${esc(q.note)}</p>` : ''}</td>
+      <td>${ts || '<span class="muted">немає</span>'}</td><td>${pr.length ? pr.map(p => `<a href="#/preps/${p.n}">№ ${p.n}</a>`).join(', ') : '—'}</td>
+      <td class="small">${b === 'ml' ? lawTxt : (hasFig ? 'є схема' : 'лише текст і таблиці')}</td><td>${rbadge(key)}</td></tr>`; }).join('')}</table></div>
+    <p class="small muted">Колонка «Ілюстрації»: на сайті є лише власні схеми; фотографій препаратів немає. Колонка «Практичні завдання» не виділена окремо: ситуаційні задачі є в кожній темі на вкладці «Практика».</p>`;
+}
+function vReady(key) {
+  if (key && cqGet(key)) return vReadyQ(key);
+  const all = [].concat(CQ.sm.map(q => ['sm', q]), CQ.ml.map(q => ['ml', q]));
+  const c = { full: 0, rep: 0, low: 0, none: 0 }; all.forEach(([b, q]) => c[oralStatus(cqKey(b, q.n))]++);
+  const weak = all.filter(([b, q]) => ['rep', 'low'].includes(oralStatus(cqKey(b, q.n))));
+  const gaps = []; weak.forEach(([b, q]) => { const o = S.oral[cqKey(b, q.n)] || {}; q.parts.forEach((p, i) => { if ((o.parts || {})[i] < 2) gaps.push({ b, q, p }); }); });
+  return head('Чи готовий я відповідати викладачу?', 'Оберіть контрольне питання з офіційного переліку. Перевірка складається з двох частин: усна відповідь за підпунктами із самооцінкою за еталоном і всі тестові завдання, прив’язані до цього питання.') +
+    `<div class="stats"><div><b>${c.full}</b><span>повністю засвоєно</span></div><div><b>${c.rep}</b><span>потрібно повторити</span></div><div><b>${c.low}</b><span>недостатньо засвоєно</span></div><div><b>${c.none}</b><span>не перевірено</span></div></div>
+    <p class="note warn"><b>Межі цього режиму.</b> Сайт працює без сервера і без штучного інтелекту, тому вільну усну або письмову відповідь він <b>не оцінює автоматично</b>. Повноту відповіді за кожним підпунктом оцінюєте ви самі, звіряючись із конспектом; автоматично перевіряються лише тести й задачі. Щоб відповідь оцінювала програма, потрібне підключення мовної моделі через API — цього не реалізовано.</p>
+    ${gaps.length ? `<div class="panel"><h3>Персональний список на повторення</h3><ul class="list small">${gaps.slice(0, 40).map(g => `<li><a href="#/ready/${cqKey(g.b, g.q.n)}">${BL[g.b]}, питання ${g.q.n}</a> — ${esc(g.p)} <span class="muted">· ${g.q.refs.map(refLink).join('; ')}</span></li>`).join('')}</ul></div>` : ''}
+    ${['sm', 'ml'].map(b => `<h2>${BL[b]}</h2><ol class="cql">${CQ[b].map(q => `<li value="${q.n}"><a href="#/ready/${cqKey(b, q.n)}">${esc(q.q)}</a> ${rbadge(cqKey(b, q.n))}</li>`).join('')}</ol>`).join('')}
+    <p class="btns"><a class="btn" href="#/matrix">Матриця відповідності</a></p>`;
+}
+function vReadyQ(key) {
+  const [b] = key.split('-'), q = cqGet(key), o = S.oral[key] || {}, ts = cqTests(q), pr = cqPreps(q), st = oralStatus(key);
+  const rated = q.parts.map((_, i) => (o.parts || {})[i]);
+  const list = CQ[b], idx = list.indexOf(q), prev = list[idx - 1], next = list[idx + 1];
+  return `<nav class="crumbs"><a href="#/ready">Усі питання</a> › ${BL[b]}</nav>
+  <div class="phead"><p class="over">Контрольне питання ${q.n}</p><h1>${esc(q.q)}</h1><p>${rbadge(key)} ${badge(q.st)}</p>${q.note ? `<p class="small muted">${esc(q.note)}</p>` : ''}</div>
+  <div class="panel"><h2>Крок 1. Усна відповідь</h2>
+    <p>Уявіть, що викладач поставив це питання. Відповідайте вголос або запишіть тези, <b>не відкриваючи конспект</b>. Після основної відповіді викладач зазвичай ставить уточнювальні питання — нижче вони відповідають підпунктам. Пройдіть їх по черзі.</p>
+    <textarea class="oralta" id="oralta" placeholder="Місце для тез відповіді (зберігається в цьому браузері)">${esc(o.note || '')}</textarea>
+    <ol class="parts">${q.parts.map((p, i) => `<li><p><b>Уточнювальне питання:</b> розкрийте — «${esc(p)}». Поясніть механізм або норму, наведіть приклад.</p>
+      <div class="rate">${[[2, 'Розкрив повністю, з механізмом і прикладом'], [1, 'Назвав основне, але з прогалинами'], [0, 'Не зміг розкрити']].map(([v, l]) => `<label class="chk"><input type="radio" name="p${i}" data-act="orate" data-key="${key}" data-i="${i}" value="${v}" ${rated[i] === v ? 'checked' : ''}> ${l}</label>`).join('')}</div></li>`).join('')}</ol>
+    <details class="case"><summary>Звірити з конспектом (відкривайте після власної відповіді)</summary><div class="ans"><ul>${q.refs.map(r => `<li>${refLink(r)}</li>`).join('')}</ul></div></details>
+  </div>
+  <div class="panel"><h2>Крок 2. Тести і задачі до питання</h2>
+    <p>До цього питання прив’язано завдань: <b>${ts.length}</b>${pr.length ? `; препаратів: ${pr.map(p => `<a href="#/preps/${p.n}">№ ${p.n}</a>`).join(', ')}` : ''}. Перевірка включає <b>всі</b> завдання, а не випадкову вибірку.</p>
+    ${o.test ? `<p>Останній результат: <b>${o.test.right}/${o.test.total}</b> (${pct(o.test.right, o.test.total)}%) · ${fmtDate(o.test.ts)}</p>` : ''}
+    <p class="btns"><button class="btn primary" data-act="otest" data-key="${key}" ${ts.length ? '' : 'disabled'}>Пройти завдання · ${ts.length}</button></p>
+    ${ts.length ? '' : '<p class="small muted">Тестів саме до цього питання ще немає — статус готовності не може бути визначений автоматично.</p>'}
+  </div>
+  <div class="panel"><h2>Результат</h2>
+    ${st === 'none' ? '<p class="muted">Оцініть усі підпункти і пройдіть завдання — тоді з’явиться статус.</p>' : `<p>${rbadge(key)}</p>`}
+    <table class="tbl"><tr><th>Підпункт</th><th>Самооцінка</th><th>Де повторити</th></tr>${q.parts.map((p, i) => `<tr><td>${esc(p)}</td><td>${rated[i] === undefined ? '—' : ['не розкрив', 'частково', 'повністю'][rated[i]]}</td><td class="small">${rated[i] < 2 ? q.refs.map(refLink).join('<br>') : ''}</td></tr>`).join('')}</table>
+    <p class="small muted">«Повністю засвоєно» — усі підпункти оцінено найвище і не менш як 85% завдань правильні. «Потрібно повторити» — не менш як половина балів за підпункти і 60% завдань. Інакше — «недостатньо засвоєно».</p>
+  </div>
+  <nav class="pn">${prev ? `<a href="#/ready/${cqKey(b, prev.n)}">← Питання ${prev.n}</a>` : '<span></span>'}${next ? `<a href="#/ready/${cqKey(b, next.n)}">Питання ${next.n} →</a>` : ''}</nav>`;
+}
+
+/* ---------- Навчальні препарати ---------- */
+const PR = SM.preps || [];
+function vPreps(n) {
+  const p = PR.find(x => x.n === +n);
+  if (p) {
+    const t = byId(p.ref[0]), row = (h, v) => `<tr><th>${h}</th><td>${v}</td></tr>`, seen = (S.preps || {})[p.n];
+    return `<nav class="crumbs"><a href="#/preps">Усі препарати</a> › ${esc(p.group)}</nav>
+    <div class="phead"><p class="over">Препарат ${p.n} із ${PR.length}</p><h1>${esc(p.title)}</h1></div>
+    <p class="note">Зображення реального препарату на сайті немає: картка описує, що саме треба знайти на препараті кафедри. Вивчайте її, тримаючи препарат або його фото з атласу перед очима.</p>
+    <div class="scroll"><table class="tbl prep">
+    ${row('Що зображено', esc(p.what))}
+    ${row('Основні візуальні діагностичні ознаки', `<ul>${p.signs.map(s => `<li>${esc(s)}</li>`).join('')}</ul>`)}
+    ${row('Морфологія', esc(p.morph))}${row('Механізм утворення', esc(p.mech))}${row('Травмувальний чинник', esc(p.factor))}
+    ${row('Як відрізнити від схожого', esc(p.diff))}${row('Судово-медичне значення', esc(p.value))}
+    ${row('Які висновки може зробити експерт', esc(p.can))}${row('Яких висновків робити не можна', esc(p.cannot))}
+    ${row('Типові запитання викладача', `<ul>${p.ask.map(s => `<li>${esc(s)}</li>`).join('')}</ul>`)}
+    </table></div>
+    <details class="case"><summary><b>Контрольне завдання.</b> ${esc(p.task.q)}</summary><div class="ans">${esc(p.task.a)}</div></details>
+    <p class="btns"><label class="chk"><input type="checkbox" data-act="pseen" data-n="${p.n}" ${seen ? 'checked' : ''}> Препарат опрацьовано</label>${t ? `<a class="btn" href="${tLink(t, 'notes/' + p.ref[1])}">Розділ конспекту</a>` : ''}</p>
+    <nav class="pn">${p.n > 1 ? `<a href="#/preps/${p.n - 1}">← Препарат ${p.n - 1}</a>` : '<span></span>'}${p.n < PR.length ? `<a href="#/preps/${p.n + 1}">Препарат ${p.n + 1} →</a>` : ''}</nav>`;
+  }
+  const groups = [...new Set(PR.map(x => x.group))], done = PR.filter(x => (S.preps || {})[x.n]).length;
+  return head('Навчальні препарати', `Усі ${PR.length} позиції навчального банку для контролю навичок — кожна окремою карткою: ознаки, механізм, диференціація, допустимі й недопустимі висновки. Опрацьовано: ${done} із ${PR.length}.`) +
+    `<p class="btns"><button class="btn primary" data-act="ptrain">Тренажер розпізнавання за ознаками · ${PR.length}</button></p>
+    <p class="small muted">Тренажер показує діагностичні ознаки без назви і пропонує визначити препарат серед схожих. Розпізнавання за фотографією не реалізовано: зображень препаратів на сайті немає.</p>
+    ${groups.map(g => `<h2>${esc(g)}</h2><ol class="cql">${PR.filter(x => x.group === g).map(x => `<li value="${x.n}"><a href="#/preps/${x.n}">${esc(x.title)}</a>${(S.preps || {})[x.n] ? ' <span class="st r-ok">опрацьовано</span>' : ''}</li>`).join('')}</ol>`).join('')}`;
+}
+function prepQuiz() {
+  const qs = PR.map(p => {
+    const same = shuffle(PR.filter(x => x.n !== p.n && x.group === p.group)), other = shuffle(PR.filter(x => x.n !== p.n && x.group !== p.group));
+    const wrong = same.concat(other).slice(0, 3);
+    return { id: 'prep-' + p.n, topic: p.ref[0], sec: p.ref[1], type: 'single', case: '<ul>' + p.signs.map(s => '<li>' + esc(s) + '</li>').join('') + '</ul>', q: 'За наведеними ознаками визначте препарат.',
+      opts: [p.title].concat(wrong.map(x => x.title)), ans: 0, exp: 'Препарат № ' + p.n + '. ' + esc(p.diff) + ' <a href="#/preps/' + p.n + '" target="_blank" rel="noopener">Картка препарату</a>.' };
+  });
+  startQuiz(qs, { mode: 'train', kind: 'preps', title: 'Розпізнавання препаратів', topics: ['preps'], back: '#/preps' });
+}
+
+/* ---------- Реєстр нормативних актів ---------- */
+function vLaws() {
+  const L = SM.laws || [];
+  return head('Реєстр нормативно-правових актів', `Статус і дату чинної редакції кожного акта прочитано з картки документа в офіційній базі Верховної Ради України. Дата перевірки: <b>${SM.lawCheck}</b>. Якщо ви читаєте це значно пізніше, перевірте акт за посиланням.`) +
+    `<p class="note law">Колонка «Примітка» чесно вказує глибину перевірки: «текстом звірено» означає, що формулювання статті прочитано в чинній редакції; «постатейно не звірявся» — перевірено лише чинність акта, а номери статей наведено за знаннями укладача.</p>
+    <div class="scroll"><table class="tbl"><tr><th>Акт</th><th>Статус</th><th>Чинна редакція від</th><th>Статті, використані на сайті</th><th>Примітка</th></tr>
+    ${L.map(a => `<tr class="${/Втрат/i.test(a.state) ? 'dead' : ''}"><td><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name)}</a></td><td>${esc(a.state)}</td><td>${esc(a.ed || '—')}</td><td class="small">${esc(a.arts)}</td><td class="small">${esc(a.note)}</td></tr>`).join('')}</table></div>`;
+}
+
 /* ---------- Маршрутизація ---------- */
 function route() {
   const p = location.hash.replace(/^#\/?/, '').split('/'), r = p[0] || 'home';
@@ -549,12 +679,22 @@ function route() {
   else if (r === 'videos') html = vVideos(p[1], p[2], p[3]);
   else if (r === 'search') html = vSearch(p[1], p[2]);
   else if (r === 'about') html = vAbout();
+  else if (r === 'matrix') html = vMatrix(p[1]);
+  else if (r === 'ready') html = vReady(p[1]);
+  else if (r === 'preps') html = vPreps(p[1]);
+  else if (r === 'laws') html = vLaws();
   else html = vNotFound();
   if (r !== 'search') $('#searchInput').value = '';
   app.innerHTML = html;
-  $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === (r === 't' ? 'topics' : r === 'quiz' ? 'tests' : r === 'study' ? 'cards' : r)));
+  $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === (r === 't' ? 'topics' : r === 'quiz' ? 'tests' : r === 'study' ? 'cards' : r === 'matrix' ? 'ready' : r === 'laws' ? 'about' : r)));
   $('#nav').classList.remove('open');
   $$('figure.sensitive', app).forEach(f => { if (f.dataset.ready) return; f.dataset.ready = 1; f.classList.add('hidden'); const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = 'Показати зображення (графічний вміст)'; b.onclick = () => { f.classList.toggle('hidden'); b.textContent = f.classList.contains('hidden') ? 'Показати зображення (графічний вміст)' : 'Приховати зображення'; }; f.prepend(b); });
+  $$('.stepper', app).forEach(st => { if (st.dataset.ready) return; st.dataset.ready = 1; const lis = $$('ol > li', st), n = lis.length; let i = 0, all = false;
+    const bar2 = document.createElement('div'); bar2.className = 'stbar'; st.prepend(bar2);
+    const draw = () => { lis.forEach((li, k) => { li.hidden = !all && k !== i; li.classList.toggle('cur', !all && k === i); });
+      bar2.innerHTML = `<b>${esc(st.dataset.title || 'Послідовність')}</b><span>${all ? 'усі кроки' : 'крок ' + (i + 1) + ' із ' + n}</span><span class="ob"><button type="button" data-s="-1" ${all || i === 0 ? 'disabled' : ''}>←</button><button type="button" data-s="1" ${all || i === n - 1 ? 'disabled' : ''}>→</button><button type="button" data-s="0">${all ? 'покроково' : 'показати все'}</button></span>`; };
+    bar2.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; const d = +b.dataset.s; if (d === 0) all = !all; else i = Math.max(0, Math.min(n - 1, i + d)); draw(); });
+    draw(); });
   if (r === 't' && p[2] === 'notes' && p[3]) { const el = document.getElementById('sec-' + p[3]); if (el) { el.scrollIntoView(); return; } }
   if (r === 't' && p[1] && byId(p[1]) && (!p[2] || p[2] === 'passport')) touch(p[1]);
   if (!keepScroll) window.scrollTo(0, 0);
@@ -599,6 +739,8 @@ document.addEventListener('click', e => {
   else if (a === 'qretry') { const qs = QZ.items.filter(x => !x.ok).map(x => x.q); if (!qs.length) { alert('Помилок немає.'); return; } startQuiz(qs, { mode: 'train', kind: 'part', title: QZ.title + ' — помилки', topics: QZ.topics, back: QZ.back }); }
   else if (a === 'omove') { const it = QZ.items[+d.i], p = +d.p, n = p + +d.d; [it.a[p], it.a[n]] = [it.a[n], it.a[p]]; rerender(); }
   else if (a === 'cstart') startCards(d.t, d.deck);
+  else if (a === 'otest') { const q = cqGet(d.key); startQuiz(cqTests(q), { mode: 'train', kind: 'oral', oralKey: d.key, title: 'Питання ' + q.n + ': ' + q.q.slice(0, 60) + '…', topics: [...new Set(q.refs.map(r => r[0]))], back: '#/ready/' + d.key }); }
+  else if (a === 'ptrain') prepQuiz();
   else if (a === 'flip') { CS.flip = !CS.flip; rerender(); }
   else if (a === 'cans') {
     const c = CS.list[CS.i], st = S.cards[c.id] || { box: 0 };
@@ -628,6 +770,8 @@ document.addEventListener('change', e => {
   else if (a === 'mpick') { QZ.items[+d.i].a[+d.l] = +el.value; }
   else if (a === 'hardq') { el.checked ? S.hardQ[d.q] = 1 : delete S.hardQ[d.q]; save(); }
   else if (a === 'hardc') { el.checked ? S.hardC[d.c] = 1 : delete S.hardC[d.c]; save(); }
+  else if (a === 'orate') { const o = S.oral[d.key] = S.oral[d.key] || {}; o.parts = o.parts || {}; o.parts[+d.i] = +el.value; const ta = $('#oralta'); if (ta) o.note = ta.value; save(); rerender(); }
+  else if (a === 'pseen') { S.preps = S.preps || {}; el.checked ? S.preps[d.n] = Date.now() : delete S.preps[d.n]; save(); }
   else if (a === 'ptask') { el.checked ? S.plan[d.id] = Date.now() : delete S.plan[d.id]; save(); rerender(); }
 });
 document.addEventListener('submit', e => {
@@ -647,6 +791,7 @@ document.addEventListener('keydown', e => {
     if (e.key === ' ' || e.key === 'Enter') { if (e.target.closest('button')) return; e.preventDefault(); CS.flip = !CS.flip; rerender(); }
   }
 });
+document.addEventListener('focusout', e => { if (e.target.id === 'oralta') { const k = location.hash.split('/')[2]; if (k && cqGet(k)) { (S.oral[k] = S.oral[k] || {}).note = e.target.value; save(); } } });
 window.addEventListener('beforeunload', e => { if (QZ && !QZ.done && location.hash === '#/quiz') { e.preventDefault(); e.returnValue = ''; } });
 route();
 })();
